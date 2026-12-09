@@ -24,3 +24,4 @@ Execute the following command in your terminal:
 ```bash
 streamlit run app.py
 ```
+Deployment verification: Automatic deployment through GitHub Actions is enabled.
