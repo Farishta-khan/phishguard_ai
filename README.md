@@ -1,27 +1,62 @@
 # PhishGuard AI
 
 ## Project Overview
-PhishGuard AI is an AI multi-agent project designed for phishing and cybersecurity analysis. It analyzes inputs such as suspicious URLs, emails, or messages to detect potential threats.
+
+PhishGuard AI is an AI-powered multi-agent project designed for phishing and cybersecurity analysis. It analyzes inputs such as suspicious URLs, emails, and messages to identify potential security threats.
 
 ## Installation Steps
-1. Clone the repository
-2. Create a virtual environment: `python -m venv venv`
-3. Activate the virtual environment:
-   - Windows: `venv\Scripts\activate`
-   - Linux/Mac: `source venv/bin/activate`
-4. Install the requirements: `pip install -r requirements.txt`
 
-## How to Configure .env
-Add the following keys to your `.env` file:
-```
+1. Clone the repository.
+2. Create a virtual environment:
+
+   ```bash
+   python -m venv venv
+   ```
+
+3. Activate the virtual environment:
+
+   - Windows:
+     ```bash
+     venv\Scripts\activate
+     ```
+   - Linux/Mac:
+     ```bash
+     source venv/bin/activate
+     ```
+
+4. Install the required dependencies:
+
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+## Environment Configuration
+
+Create a `.env` file in the project root directory and add the following API keys:
+
+```env
 OPENAI_API_KEY=your_key_here
 VIRUSTOTAL_API_KEY=your_key_here
 GOOGLE_SAFE_BROWSING_KEY=your_key_here
 ```
 
-## How to Run Streamlit App
-Execute the following command in your terminal:
+Replace the placeholder values with your actual API keys. Never upload real API keys or secrets to GitHub.
+
+## How to Run the Streamlit Application
+
+Execute the following command from the project directory:
+
 ```bash
-streamlit run app.py
+python -m streamlit run app.py
 ```
-Deployment verification: Automatic deployment through GitHub Actions is enabled.
+
+## Project Deployment
+
+PhishGuard AI is being prepared for automated deployment using:
+
+- Docker
+- Jenkins
+- GitHub Actions
+- Microsoft Azure
+
+The CI/CD pipelines will automate application validation, Docker image creation, image publishing, and deployment to Azure.
