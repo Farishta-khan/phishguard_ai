@@ -24,3 +24,10 @@ Execute the following command in your terminal:
 ```bash
 streamlit run app.py
 ```
+## Project Deployment
+
+PhishGuard AI is being prepared for automated deployment using Docker,
+Jenkins, GitHub Actions, and Microsoft Azure.
+
+The project uses CI/CD pipelines to automate application testing,
+container image creation, and deployment.
