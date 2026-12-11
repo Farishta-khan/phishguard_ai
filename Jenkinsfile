@@ -1,4 +1,16 @@
 
+@NonCPS
+def parseAzureCredentials(String json) {
+    def parsed = new groovy.json.JsonSlurperClassic().parseText(json)
+
+    return [
+        clientId: parsed.clientId.toString(),
+        clientSecret: parsed.clientSecret.toString(),
+        tenantId: parsed.tenantId.toString(),
+        subscriptionId: parsed.subscriptionId.toString()
+    ]
+}
+
 pipeline {
     agent any
 
@@ -26,6 +38,7 @@ pipeline {
             steps {
                 bat '''
                 "%DOCKER_EXE%" build -t %IMAGE%:%BUILD_NUMBER% .
+                if errorlevel 1 exit /b 1
                 '''
             }
         }
@@ -34,6 +47,7 @@ pipeline {
             steps {
                 bat '''
                 "%DOCKER_EXE%" run --rm --entrypoint python %IMAGE%:%BUILD_NUMBER% -m compileall -q app.py src
+                if errorlevel 1 exit /b 1
                 '''
             }
         }
@@ -47,10 +61,18 @@ pipeline {
                 )]) {
                     bat '''
                     @echo off
-                    echo %DOCKER_TOKEN% | "%DOCKER_EXE%" login -u "%DOCKER_USER%" --password-stdin
+                    powershell -NoProfile -Command "$env:DOCKER_TOKEN | & $env:DOCKER_EXE login -u $env:DOCKER_USER --password-stdin"
+                    if errorlevel 1 exit /b 1
+
                     "%DOCKER_EXE%" push %IMAGE%:%BUILD_NUMBER%
+                    if errorlevel 1 exit /b 1
+
                     "%DOCKER_EXE%" tag %IMAGE%:%BUILD_NUMBER% %IMAGE%:latest
+                    if errorlevel 1 exit /b 1
+
                     "%DOCKER_EXE%" push %IMAGE%:latest
+                    if errorlevel 1 exit /b 1
+
                     "%DOCKER_EXE%" logout
                     '''
                 }
@@ -64,7 +86,7 @@ pipeline {
                     variable: 'AZURE_CREDENTIALS'
                 )]) {
                     script {
-                        def azure = new groovy.json.JsonSlurperClassic().parseText(
+                        def azure = parseAzureCredentials(
                             readFile(file: env.AZURE_CREDENTIALS)
                         )
 
@@ -76,11 +98,22 @@ pipeline {
                         ]) {
                             bat '''
                             @echo off
-                            "%AZ_EXE%" login --service-principal -u "%AZURE_APP_ID%" -p "%AZURE_PASSWORD%" --tenant "%AZURE_TENANT%"
+
+                            "%AZ_EXE%" login --service-principal -u "%AZURE_APP_ID%" -p "%AZURE_PASSWORD%" --tenant "%AZURE_TENANT%" --output none
+                            if errorlevel 1 exit /b 1
+
                             "%AZ_EXE%" account set --subscription "%AZURE_SUBSCRIPTION%"
+                            if errorlevel 1 exit /b 1
+
                             "%AZ_EXE%" webapp config container set --name "%WEB_APP%" --resource-group "%RESOURCE_GROUP%" --docker-custom-image-name "%IMAGE%:%BUILD_NUMBER%" --docker-registry-server-url "https://index.docker.io"
+                            if errorlevel 1 exit /b 1
+
                             "%AZ_EXE%" webapp config appsettings set --name "%WEB_APP%" --resource-group "%RESOURCE_GROUP%" --settings WEBSITES_PORT=8080
+                            if errorlevel 1 exit /b 1
+
                             "%AZ_EXE%" webapp restart --name "%WEB_APP%" --resource-group "%RESOURCE_GROUP%"
+                            if errorlevel 1 exit /b 1
+
                             "%AZ_EXE%" logout
                             '''
                         }
