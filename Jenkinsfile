@@ -89,39 +89,30 @@ pipeline {
                     credentialsId: 'azure-service-principal',
                     variable: 'AZURE_CREDENTIALS'
                 )]) {
-                    script {
-                        def azure = parseAzureCredentials(
-                            readFile(file: env.AZURE_CREDENTIALS)
-                        )
+                    writeFile file: 'deploy-azure.ps1', text: '''
+        $ErrorActionPreference = "Stop"
 
-                        withEnv([
-                            "AZURE_APP_ID=${azure.clientId}",
-                            "AZURE_PASSWORD=${azure.clientSecret}",
-                            "AZURE_TENANT=${azure.tenantId}",
-                            "AZURE_SUBSCRIPTION=${azure.subscriptionId}"
-                        ]) {
-                            bat '''
-                            @echo off
+        $c = Get-Content -Raw -Path $env:AZURE_CREDENTIALS | ConvertFrom-Json
+        $image = "$($env:IMAGE):$($env:BUILD_NUMBER)"
 
-                            "%AZ_EXE%" login --service-principal -u "%AZURE_APP_ID%" -p "%AZURE_PASSWORD%" --tenant "%AZURE_TENANT%" --output none
-                            if errorlevel 1 exit /b 1
+        & $env:AZ_EXE login --service-principal -u $c.clientId -p $c.clientSecret --tenant $c.tenantId --output none
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-                            "%AZ_EXE%" account set --subscription "%AZURE_SUBSCRIPTION%"
-                            if errorlevel 1 exit /b 1
+        & $env:AZ_EXE account set --subscription $c.subscriptionId
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-                            "%AZ_EXE%" webapp config container set --name "%WEB_APP%" --resource-group "%RESOURCE_GROUP%" --docker-custom-image-name "%IMAGE%:%BUILD_NUMBER%" --docker-registry-server-url "https://index.docker.io"
-                            if errorlevel 1 exit /b 1
+        & $env:AZ_EXE webapp config container set --name $env:WEB_APP --resource-group $env:RESOURCE_GROUP --docker-custom-image-name $image --docker-registry-server-url https://index.docker.io
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-                            "%AZ_EXE%" webapp config appsettings set --name "%WEB_APP%" --resource-group "%RESOURCE_GROUP%" --settings WEBSITES_PORT=8080
-                            if errorlevel 1 exit /b 1
+        & $env:AZ_EXE webapp config appsettings set --name $env:WEB_APP --resource-group $env:RESOURCE_GROUP --settings WEBSITES_PORT=8080
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-                            "%AZ_EXE%" webapp restart --name "%WEB_APP%" --resource-group "%RESOURCE_GROUP%"
-                            if errorlevel 1 exit /b 1
+        & $env:AZ_EXE webapp restart --name $env:WEB_APP --resource-group $env:RESOURCE_GROUP
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-                            "%AZ_EXE%" logout
-                            '''
-                        }
-                    }
+        & $env:AZ_EXE logout
+        '''
+                    bat 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File deploy-azure.ps1'
                 }
             }
         }
