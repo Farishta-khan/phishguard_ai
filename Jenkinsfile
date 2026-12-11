@@ -47,35 +47,34 @@ pipeline {
             }
         }
 
-        stage('Publish Docker Image') {
-            steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub-creds',
-                    usernameVariable: 'DOCKER_USERNAME',
-                    passwordVariable: 'DOCKER_TOKEN'
-                )]) {
-                    script {
-                        bat '''
-                        echo %DOCKER_TOKEN% | "%DOCKER_EXE%" login --username "%DOCKER_USERNAME%" --password-stdin
-                        if errorlevel 1 exit /b 1
+        
+stage('Publish Docker Image') {
+    steps {
+        withCredentials([usernamePassword(
+            credentialsId: 'dockerhub-creds',
+            usernameVariable: 'DOCKER_USERNAME',
+            passwordVariable: 'DOCKER_TOKEN'
+        )]) {
+            script {
+                bat '''
+                powershell.exe -NoProfile -Command "$env:DOCKER_TOKEN | & $env:DOCKER_EXE login --username $env:DOCKER_USERNAME --password-stdin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
 
-                        "%DOCKER_EXE%" tag "%IMAGE%:validation-%BUILD_NUMBER%" "%IMAGE%:%BUILD_NUMBER%"
-                        if errorlevel 1 exit /b 1
-                        '''
+                if errorlevel 1 exit /b 1
 
-                        try {
-                            timeout(time: 20, unit: 'MINUTES') {
-                                retry(3) {
-                                    bat '"%DOCKER_EXE%" push "%IMAGE%:%BUILD_NUMBER%"'
-                                }
-                            }
-                        } finally {
-                            bat '"%DOCKER_EXE%" logout'
-                        }
-                    }
+                "%DOCKER_EXE%" tag "%IMAGE%:validation-%BUILD_NUMBER%" "%IMAGE%:%BUILD_NUMBER%"
+                if errorlevel 1 exit /b 1
+                '''
+
+                retry(3) {
+                    bat '"%DOCKER_EXE%" push "%IMAGE%:%BUILD_NUMBER%"'
                 }
+
+                bat '"%DOCKER_EXE%" logout'
             }
         }
+    }
+}
+
 
         stage('Deploy to Azure') {
             steps {
