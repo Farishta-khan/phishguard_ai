@@ -59,11 +59,11 @@ jobs:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
       # Step 8: Deploy to Azure Web App
-      - name: Deploy to Azure Web App
+      - name: Deploy Docker image to Azure Web App
         uses: azure/webapps-deploy@v3
         with:
-          app-name: phishguard-farishta-2026
-          package: .
+          app-name: phishguard-container-farishta-2026
+          images: farishtakhan/phishguard-ai:${{ github.sha }}
 
       # Step 9: Logout from Azure
       - name: Logout from Azure
