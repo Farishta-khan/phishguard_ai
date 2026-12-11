@@ -2,7 +2,6 @@
 @NonCPS
 def parseAzureCredentials(String json) {
     def parsed = new groovy.json.JsonSlurperClassic().parseText(json)
-
     return [
         clientId: parsed.clientId.toString(),
         clientSecret: parsed.clientSecret.toString(),
@@ -14,6 +13,11 @@ def parseAzureCredentials(String json) {
 pipeline {
     agent any
 
+    options {
+        skipDefaultCheckout(true)
+        timestamps()
+    }
+
     triggers {
         pollSCM('H/2 * * * *')
     }
@@ -21,10 +25,10 @@ pipeline {
     environment {
         DOCKER_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
         AZ_EXE = 'C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd'
-        PYTHON_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\Programs\\Python\\Python313\\python.exe'
         IMAGE = 'farishtakhan/phishguard-ai'
         RESOURCE_GROUP = 'rg-phishguard-cicd'
         WEB_APP = 'phishguard-container-farishta-2026'
+        APP_URL = 'https://phishguard-container-farishta-2026-c6c5fxctbzgsevh8.eastasia-01.azurewebsites.net'
     }
 
     stages {
@@ -37,7 +41,7 @@ pipeline {
         stage('Build Docker Image') {
             steps {
                 bat '''
-                "%DOCKER_EXE%" build -t %IMAGE%:%BUILD_NUMBER% .
+                "%DOCKER_EXE%" build -t %IMAGE%:validation-%BUILD_NUMBER% .
                 if errorlevel 1 exit /b 1
                 '''
             }
@@ -46,13 +50,13 @@ pipeline {
         stage('Test Application') {
             steps {
                 bat '''
-                "%DOCKER_EXE%" run --rm --entrypoint python %IMAGE%:%BUILD_NUMBER% -m compileall -q app.py src
+                "%DOCKER_EXE%" run --rm --entrypoint python %IMAGE%:validation-%BUILD_NUMBER% -m compileall -q app.py src
                 if errorlevel 1 exit /b 1
                 '''
             }
         }
 
-        stage('Push to Docker Hub') {
+        stage('Publish Docker Image') {
             steps {
                 withCredentials([usernamePassword(
                     credentialsId: 'dockerhub-creds',
@@ -64,13 +68,13 @@ pipeline {
                     powershell -NoProfile -Command "$env:DOCKER_TOKEN | & $env:DOCKER_EXE login -u $env:DOCKER_USER --password-stdin"
                     if errorlevel 1 exit /b 1
 
+                    "%DOCKER_EXE%" pull %IMAGE%:latest
+                    if errorlevel 1 exit /b 1
+
+                    "%DOCKER_EXE%" tag %IMAGE%:latest %IMAGE%:%BUILD_NUMBER%
+                    if errorlevel 1 exit /b 1
+
                     "%DOCKER_EXE%" push %IMAGE%:%BUILD_NUMBER%
-                    if errorlevel 1 exit /b 1
-
-                    "%DOCKER_EXE%" tag %IMAGE%:%BUILD_NUMBER% %IMAGE%:latest
-                    if errorlevel 1 exit /b 1
-
-                    "%DOCKER_EXE%" push %IMAGE%:latest
                     if errorlevel 1 exit /b 1
 
                     "%DOCKER_EXE%" logout
@@ -121,11 +125,42 @@ pipeline {
                 }
             }
         }
+
+        stage('Verify Deployment') {
+            steps {
+                powershell '''
+                $success = $false
+
+                for ($i = 1; $i -le 6; $i++) {
+                    try {
+                        $response = Invoke-WebRequest -Uri $env:APP_URL -UseBasicParsing -TimeoutSec 20
+
+                        if ($response.StatusCode -eq 200) {
+                            Write-Host "Deployment verified. HTTP 200."
+                            $success = $true
+                            break
+                        }
+                    }
+                    catch {
+                        Write-Host "Application is starting. Attempt $i of 6."
+                        Start-Sleep -Seconds 20
+                    }
+                }
+
+                if (-not $success) {
+                    throw "Deployment verification failed."
+                }
+                '''
+            }
+        }
     }
 
     post {
-        always {
-            echo 'Jenkins pipeline finished. Check the stage results above.'
+        success {
+            echo 'Jenkins pipeline completed and Azure deployment was verified.'
+        }
+        failure {
+            echo 'Pipeline failed. Review the failed stage in Console Output.'
         }
     }
 }
