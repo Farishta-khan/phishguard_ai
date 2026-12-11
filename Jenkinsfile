@@ -1,21 +1,11 @@
 
-@NonCPS
-def parseAzureCredentials(String json) {
-    def parsed = new groovy.json.JsonSlurperClassic().parseText(json)
-    return [
-        clientId: parsed.clientId.toString(),
-        clientSecret: parsed.clientSecret.toString(),
-        tenantId: parsed.tenantId.toString(),
-        subscriptionId: parsed.subscriptionId.toString()
-    ]
-}
-
 pipeline {
     agent any
 
     options {
-        skipDefaultCheckout(true)
         timestamps()
+        disableConcurrentBuilds()
+        timeout(time: 45, unit: 'MINUTES')
     }
 
     triggers {
@@ -23,12 +13,13 @@ pipeline {
     }
 
     environment {
-        DOCKER_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
-        AZ_EXE = 'C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd'
         IMAGE = 'farishtakhan/phishguard-ai'
         RESOURCE_GROUP = 'rg-phishguard-cicd'
         WEB_APP = 'phishguard-container-farishta-2026'
         APP_URL = 'https://phishguard-container-farishta-2026-c6c5fxctbzgsevh8.eastasia-01.azurewebsites.net'
+
+        DOCKER_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
+        AZ_EXE = 'C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd'
     }
 
     stages {
@@ -41,7 +32,7 @@ pipeline {
         stage('Build Docker Image') {
             steps {
                 bat '''
-                "%DOCKER_EXE%" build -t %IMAGE%:validation-%BUILD_NUMBER% .
+                "%DOCKER_EXE%" build -t "%IMAGE%:validation-%BUILD_NUMBER%" .
                 if errorlevel 1 exit /b 1
                 '''
             }
@@ -50,7 +41,7 @@ pipeline {
         stage('Test Application') {
             steps {
                 bat '''
-                "%DOCKER_EXE%" run --rm --entrypoint python %IMAGE%:validation-%BUILD_NUMBER% -m compileall -q app.py src
+                "%DOCKER_EXE%" run --rm --entrypoint python "%IMAGE%:validation-%BUILD_NUMBER%" -m compileall -q app.py src
                 if errorlevel 1 exit /b 1
                 '''
             }
@@ -60,25 +51,28 @@ pipeline {
             steps {
                 withCredentials([usernamePassword(
                     credentialsId: 'dockerhub-creds',
-                    usernameVariable: 'DOCKER_USER',
+                    usernameVariable: 'DOCKER_USERNAME',
                     passwordVariable: 'DOCKER_TOKEN'
                 )]) {
-                    bat '''
-                    @echo off
-                    powershell -NoProfile -Command "$env:DOCKER_TOKEN | & $env:DOCKER_EXE login -u $env:DOCKER_USER --password-stdin"
-                    if errorlevel 1 exit /b 1
+                    script {
+                        bat '''
+                        echo %DOCKER_TOKEN% | "%DOCKER_EXE%" login --username "%DOCKER_USERNAME%" --password-stdin
+                        if errorlevel 1 exit /b 1
 
-                    "%DOCKER_EXE%" pull %IMAGE%:latest
-                    if errorlevel 1 exit /b 1
+                        "%DOCKER_EXE%" tag "%IMAGE%:validation-%BUILD_NUMBER%" "%IMAGE%:%BUILD_NUMBER%"
+                        if errorlevel 1 exit /b 1
+                        '''
 
-                    "%DOCKER_EXE%" tag %IMAGE%:latest %IMAGE%:%BUILD_NUMBER%
-                    if errorlevel 1 exit /b 1
-
-                    "%DOCKER_EXE%" push %IMAGE%:%BUILD_NUMBER%
-                    if errorlevel 1 exit /b 1
-
-                    "%DOCKER_EXE%" logout
-                    '''
+                        try {
+                            timeout(time: 20, unit: 'MINUTES') {
+                                retry(3) {
+                                    bat '"%DOCKER_EXE%" push "%IMAGE%:%BUILD_NUMBER%"'
+                                }
+                            }
+                        } finally {
+                            bat '"%DOCKER_EXE%" logout'
+                        }
+                    }
                 }
             }
         }
@@ -90,28 +84,28 @@ pipeline {
                     variable: 'AZURE_CREDENTIALS'
                 )]) {
                     writeFile file: 'deploy-azure.ps1', text: '''
-        $ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
-        $c = Get-Content -Raw -Path $env:AZURE_CREDENTIALS | ConvertFrom-Json
-        $image = "$($env:IMAGE):$($env:BUILD_NUMBER)"
+$c = Get-Content -Raw -Path $env:AZURE_CREDENTIALS | ConvertFrom-Json
+$image = "$($env:IMAGE):$($env:BUILD_NUMBER)"
 
-        & $env:AZ_EXE login --service-principal -u $c.clientId -p $c.clientSecret --tenant $c.tenantId --output none
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $env:AZ_EXE login --service-principal -u $c.clientId -p $c.clientSecret --tenant $c.tenantId --output none
+if ($LASTEXITCODE -ne 0) { throw "Azure login failed." }
 
-        & $env:AZ_EXE account set --subscription $c.subscriptionId
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $env:AZ_EXE account set --subscription $c.subscriptionId
+if ($LASTEXITCODE -ne 0) { throw "Azure subscription selection failed." }
 
-        & $env:AZ_EXE webapp config container set --name $env:WEB_APP --resource-group $env:RESOURCE_GROUP --docker-custom-image-name $image --docker-registry-server-url https://index.docker.io
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $env:AZ_EXE webapp config container set --name $env:WEB_APP --resource-group $env:RESOURCE_GROUP --docker-custom-image-name $image --docker-registry-server-url https://index.docker.io
+if ($LASTEXITCODE -ne 0) { throw "Azure container configuration failed." }
 
-        & $env:AZ_EXE webapp config appsettings set --name $env:WEB_APP --resource-group $env:RESOURCE_GROUP --settings WEBSITES_PORT=8080
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $env:AZ_EXE webapp config appsettings set --name $env:WEB_APP --resource-group $env:RESOURCE_GROUP --settings WEBSITES_PORT=8080
+if ($LASTEXITCODE -ne 0) { throw "Azure app settings update failed." }
 
-        & $env:AZ_EXE webapp restart --name $env:WEB_APP --resource-group $env:RESOURCE_GROUP
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $env:AZ_EXE webapp restart --name $env:WEB_APP --resource-group $env:RESOURCE_GROUP
+if ($LASTEXITCODE -ne 0) { throw "Azure restart failed." }
 
-        & $env:AZ_EXE logout
-        '''
+& $env:AZ_EXE logout
+'''
                     bat 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File deploy-azure.ps1'
                 }
             }
@@ -119,39 +113,53 @@ pipeline {
 
         stage('Verify Deployment') {
             steps {
-                powershell '''
-                $success = $false
+                writeFile file: 'verify-deployment.ps1', text: '''
+$ErrorActionPreference = "Stop"
 
-                for ($i = 1; $i -le 6; $i++) {
-                    try {
-                        $response = Invoke-WebRequest -Uri $env:APP_URL -UseBasicParsing -TimeoutSec 20
+$success = $false
 
-                        if ($response.StatusCode -eq 200) {
-                            Write-Host "Deployment verified. HTTP 200."
-                            $success = $true
-                            break
-                        }
-                    }
-                    catch {
-                        Write-Host "Application is starting. Attempt $i of 6."
-                        Start-Sleep -Seconds 20
-                    }
-                }
+for ($i = 1; $i -le 12; $i++) {
+    try {
+        Write-Host "Checking application. Attempt $i of 12."
 
-                if (-not $success) {
-                    throw "Deployment verification failed."
-                }
-                '''
+        $response = Invoke-WebRequest -Uri $env:APP_URL -UseBasicParsing -TimeoutSec 20
+
+        if ($response.StatusCode -eq 200) {
+            Write-Host "Deployment verified. HTTP 200."
+            $success = $true
+            break
+        }
+    }
+    catch {
+        Write-Host "Application is still starting or unavailable."
+        Write-Host $_.Exception.Message
+    }
+
+    if ($i -lt 12) {
+        Start-Sleep -Seconds 15
+    }
+}
+
+if (-not $success) {
+    throw "Deployment verification failed."
+}
+'''
+                bat 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File verify-deployment.ps1'
             }
         }
     }
 
     post {
         success {
-            echo 'Jenkins pipeline completed and Azure deployment was verified.'
+            echo 'SUCCESS: Docker image published and Azure deployment verified.'
         }
+
         failure {
-            echo 'Pipeline failed. Review the failed stage in Console Output.'
+            echo 'FAILURE: Check the first failed stage in Console Output.'
+        }
+
+        always {
+            echo 'Jenkins pipeline execution finished.'
         }
     }
 }
