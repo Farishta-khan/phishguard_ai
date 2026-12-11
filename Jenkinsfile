@@ -5,7 +5,7 @@ pipeline {
     options {
         timestamps()
         disableConcurrentBuilds()
-        timeout(time: 45, unit: 'MINUTES')
+        timeout(time: 30, unit: 'MINUTES')
     }
 
     triggers {
@@ -13,16 +13,17 @@ pipeline {
     }
 
     environment {
+        DOCKER_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
+        AZ_EXE = 'C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd'
+
         IMAGE = 'farishtakhan/phishguard-ai'
         RESOURCE_GROUP = 'rg-phishguard-cicd'
         WEB_APP = 'phishguard-container-farishta-2026'
         APP_URL = 'https://phishguard-container-farishta-2026-c6c5fxctbzgsevh8.eastasia-01.azurewebsites.net'
-
-        DOCKER_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
-        AZ_EXE = 'C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd'
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
@@ -47,34 +48,31 @@ pipeline {
             }
         }
 
-        
-stage('Publish Docker Image') {
-    steps {
-        withCredentials([usernamePassword(
-            credentialsId: 'dockerhub-creds',
-            usernameVariable: 'DOCKER_USERNAME',
-            passwordVariable: 'DOCKER_TOKEN'
-        )]) {
-            script {
-                bat '''
-                powershell.exe -NoProfile -Command "$env:DOCKER_TOKEN | & $env:DOCKER_EXE login --username $env:DOCKER_USERNAME --password-stdin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+        stage('Publish Docker Image') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-creds',
+                    usernameVariable: 'DOCKER_USERNAME',
+                    passwordVariable: 'DOCKER_TOKEN'
+                )]) {
+                    bat '''
+                    powershell.exe -NoProfile -Command "$env:DOCKER_TOKEN | & $env:DOCKER_EXE login --username $env:DOCKER_USERNAME --password-stdin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+                    if errorlevel 1 exit /b 1
 
-                if errorlevel 1 exit /b 1
+                    "%DOCKER_EXE%" pull "%IMAGE%:latest"
+                    if errorlevel 1 exit /b 1
 
-                "%DOCKER_EXE%" tag "%IMAGE%:validation-%BUILD_NUMBER%" "%IMAGE%:%BUILD_NUMBER%"
-                if errorlevel 1 exit /b 1
-                '''
+                    "%DOCKER_EXE%" tag "%IMAGE%:latest" "%IMAGE%:%BUILD_NUMBER%"
+                    if errorlevel 1 exit /b 1
 
-                retry(3) {
-                    bat '"%DOCKER_EXE%" push "%IMAGE%:%BUILD_NUMBER%"'
+                    "%DOCKER_EXE%" push "%IMAGE%:%BUILD_NUMBER%"
+                    if errorlevel 1 exit /b 1
+
+                    "%DOCKER_EXE%" logout
+                    '''
                 }
-
-                bat '"%DOCKER_EXE%" logout'
             }
         }
-    }
-}
-
 
         stage('Deploy to Azure') {
             steps {
@@ -114,13 +112,11 @@ if ($LASTEXITCODE -ne 0) { throw "Azure restart failed." }
             steps {
                 writeFile file: 'verify-deployment.ps1', text: '''
 $ErrorActionPreference = "Stop"
-
 $success = $false
 
 for ($i = 1; $i -le 12; $i++) {
     try {
         Write-Host "Checking application. Attempt $i of 12."
-
         $response = Invoke-WebRequest -Uri $env:APP_URL -UseBasicParsing -TimeoutSec 20
 
         if ($response.StatusCode -eq 200) {
@@ -131,7 +127,6 @@ for ($i = 1; $i -le 12; $i++) {
     }
     catch {
         Write-Host "Application is still starting or unavailable."
-        Write-Host $_.Exception.Message
     }
 
     if ($i -lt 12) {
@@ -150,7 +145,7 @@ if (-not $success) {
 
     post {
         success {
-            echo 'SUCCESS: Docker image published and Azure deployment verified.'
+            echo 'SUCCESS: Jenkins pipeline completed and Azure deployment was verified.'
         }
 
         failure {
