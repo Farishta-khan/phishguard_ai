@@ -39,17 +39,14 @@ pipeline {
             }
         }
 
-        stage('Test Application') {
-            steps {
-                bat '''
-                "%DOCKER_EXE%" run --rm --entrypoint python "%IMAGE%:validation-%BUILD_NUMBER%" -m compileall -q app.py src
-                if errorlevel 1 exit /b 1
-
-                REM Controlled failure demonstration
-                exit /b 1
-                '''
-            }
-        }
+stage('Test Application') {
+    steps {
+        bat '''
+        "%DOCKER_EXE%" run --rm --entrypoint python "%IMAGE%:validation-%BUILD_NUMBER%" -m compileall -q app.py src
+        if errorlevel 1 exit /b 1
+        '''
+    }
+}
 
         stage('Publish Docker Image') {
             steps {
